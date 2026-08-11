@@ -862,7 +862,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "1066120396540",
   appId:             "1:1066120396540:web:1391018bdc1b67346e6179"
 };
-const ROOT = 'libcan';                       // everything lives under /libcan/
+const ROOT = '';                             // data lives at the database root (/users, /units, …)
 
 /* ---------------------------------------------------------------------------
    AUTH — Firebase Email/Password. Staff sign in with just a first-name
@@ -1168,7 +1168,7 @@ const Store = {
     if (configured) {
       try {
         this.fb  = firebase.initializeApp(FIREBASE_CONFIG);
-        this.ref = firebase.database().ref(ROOT);
+        this.ref = ROOT ? firebase.database().ref(ROOT) : firebase.database().ref();
         firebase.database().ref('.info/connected').on('value', s => {
           const was = this.online;
           this.online = !!s.val();
@@ -1188,6 +1188,7 @@ const Store = {
               pendingAuthEmail = (user.email || '').toLowerCase();
               this.attach();                       // now allowed to read — start sync
               tryResumeAuthUser();                 // resolve role once users load
+              armAuthWatchdog();                   // don't strand a signed-in user on login
             } else {
               this.detach();                       // signed out / anonymous — stop syncing
             }
@@ -1223,8 +1224,13 @@ const Store = {
       },
       err => {                               // permission denied, network, etc.
         this._attached = false;              // Firebase drops the listener on error
-        console.error('Database read failed —', err && (err.code || err.message));
+        const code = (err && (err.code || err.message)) || 'unknown';
+        console.error('Database read failed —', code);
         renderConn('denied');
+        // If the user is mid-login (auth succeeded, roster never arrived), the top
+        // banner alone is easy to miss — put the real reason on the login screen.
+        if (!ME) loginError('Signed in, but couldn’t read the database (' + code +
+          '). Check the security rules / that data lives under /' + ROOT + '.');
       });
   },
   /* Stop syncing (sign-out or an anonymous token that can't read anyway). */
@@ -2162,12 +2168,35 @@ function applyRoleUI() {
 /* A Firebase user is signed in but the roster may not have downloaded yet.
    Resolve their role the moment the data is available (called from renderAll). */
 let pendingAuthEmail = null;
+
+/* Put a message on the login screen's error line (works before the app shows). */
+function loginError(msg) {
+  const el = $('#pinErr'); if (el) el.textContent = msg;
+}
+
+/* A Firebase user is signed in but the roster hasn't downloaded. If it never
+   does (data not under /ROOT, denied read, empty DB), tryResumeAuthUser() would
+   otherwise return early forever, stranding a successfully-authed user on the
+   login screen with no error. This surfaces that after a grace period. */
+let authWatchdog = null;
+function armAuthWatchdog() {
+  clearTimeout(authWatchdog);
+  authWatchdog = setTimeout(() => {
+    if (ME || !pendingAuthEmail) return;                 // resolved fine — nothing to do
+    const haveRoster = Object.keys(D().users || {}).length;
+    loginError(haveRoster
+      ? 'Signed in, but your account isn’t in the user list yet — ask an admin to add you.'
+      : 'Signed in, but the user list didn’t load. Check the database rules / that data lives under /' + ROOT + '.');
+  }, 6000);
+}
+
 function tryResumeAuthUser() {
   if (!pendingAuthEmail || ME) return;
   if (!Object.keys(D().users || {}).length) return;      // wait for the roster
   const email = pendingAuthEmail;
   const hit = resolveUserByEmail(email);
   pendingAuthEmail = null;
+  clearTimeout(authWatchdog);
   if (hit) return enterApp(hit[0], hit[1]);
   // Authenticated, but no matching roster record. Owner emails still get in as
   // developer; anyone else is treated as basic staff until a manager adds them.
