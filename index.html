@@ -2968,9 +2968,11 @@ function unitSheet(id, prefillId, defaultType, onCreated) {
       </select></label>
     <label class="f"><span>Label</span>
       <input class="inp" id="nLabel" value="${esc(u.label)}" placeholder="e.g. Velo TR-31 or Hammer Drill"></label>
-    <div class="f" id="fCatEquip"><span>Category</span><select class="inp" id="nCat">
-      ${CATEGORIES.map(c => `<option ${u.category === c ? 'selected' : ''}>${c}</option>`).join('')}
-    </select></div>
+    <label class="f" id="fCatEquip"><span>Category</span><select class="inp" id="nCat">
+      ${CATEGORY_GROUPS.map(g => `<optgroup label="${esc(g.label)}">${
+        g.cats.map(c => `<option ${u.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')
+      }</optgroup>`).join('')}
+    </select></label>
     <label class="f" id="fCatTool"><span>Category</span>
       <input class="inp" id="nCatText" value="${esc(tool ? (u.category || '') : '')}" placeholder="e.g. Drill, Ladder, Hand tool"></label>
     <label class="f"><span>Brand</span><input class="inp" id="nBrand" value="${esc(u.brand)}"></label>
