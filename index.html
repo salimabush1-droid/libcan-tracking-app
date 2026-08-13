@@ -540,6 +540,12 @@ textarea.inp{min-height:76px;resize:vertical}
   letter-spacing:.04em;padding:4px 8px 4px 0;border-bottom:1px solid var(--grey-2)}
 .rep-table td{padding:5px 8px 5px 0;border-bottom:1px solid #f0f0f0}
 
+/* ---------- Flag task queue ---------- */
+.flag-views{display:flex;gap:8px;margin:12px 14px 2px;overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch}
+.fr-task{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px;
+  border-top:1px dashed var(--grey-2);flex-wrap:wrap}
+.fr-task .ft-bits{font-size:12px;color:var(--grey-3)}
+
 /* ---------- Flags tab: manager inbox ---------- */
 .flags-start{display:flex;align-items:center;gap:10px;width:calc(100% - 28px);margin:14px 14px 0;
   border:0;border-radius:12px;padding:14px 16px;cursor:pointer;background:var(--red);color:#fff;
@@ -818,6 +824,10 @@ textarea.inp{min-height:76px;resize:vertical}
     <!-- SETTINGS -->
     <section class="view" id="view-reports">
       <div id="reportsBody"></div>
+    </section>
+
+    <section class="view" id="view-counts">
+      <div id="countsBody"></div>
     </section>
 
     <section class="view" id="view-settings">
@@ -2334,7 +2344,7 @@ document.getElementById('pwToggle').onclick = e => {
    7. ROUTER — bottom tabs
    --------------------------------------------------------------------------- */
 let currentView = 'map';
-const VIEW_TITLES = { dashboard:'Dashboard', staff:'Count', map:'Map', equipment:'Equipment / Tools', jobs:'Jobs', flags:'Flags', reports:'Reports', settings:'Settings' };
+const VIEW_TITLES = { dashboard:'Dashboard', staff:'Count', map:'Map', equipment:'Equipment / Tools', jobs:'Jobs', flags:'Flags', reports:'Reports', counts:'Counts', settings:'Settings' };
 
 $$('#tabs .tab').forEach(btn => btn.onclick = () => go(btn.dataset.view));
 $$('#mapFilters .chip').forEach(btn => btn.onclick = () => MapView.setFilter(btn.dataset.mf));
@@ -2347,6 +2357,7 @@ function go(view) {
   if (view === 'map') MapView.ensure(), MapView.refresh();
   if (view === 'dashboard') { renderDashboard(); DashMap.ensure(); }
   if (view === 'reports') renderReports();
+  if (view === 'counts') renderCounts();
   renderAll();
 }
 
@@ -5060,7 +5071,109 @@ function flagCategory(x) {
   }
   return 'missing';
 }
-let flagFilter = '';   // '' = All
+let flagFilter = '';   // '' = All (category dimension)
+let flagView   = '';   // '' = All (saved-view dimension: mine|missing|repairs|billing)
+
+/* ---------------------------------------------------------------------------
+   FLAG TASK QUEUE — office metadata layered on top of any flag/ticket. Keyed by
+   the flag's stable `key`, stored under /tasks so it works for derived auto
+   flags too. Purely additive: a flag with no task behaves exactly as before.
+   --------------------------------------------------------------------------- */
+const TASK_STATUS = {
+  open:             { label: 'Open',              cls: 's-broken'    },
+  waiting_staff:    { label: 'Waiting on staff',    cls: 's-servicing' },
+  waiting_customer: { label: 'Waiting on customer', cls: 's-servicing' },
+  waiting_vendor:   { label: 'Waiting on vendor',   cls: 's-servicing' },
+  resolved:         { label: 'Resolved',            cls: 's-available' }
+};
+const TASK_PRIORITY = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' };
+const taskFor = key => (D().tasks || {})[key] || null;
+
+const FLAG_VIEWS = [
+  { key: '',        label: 'All' },
+  { key: 'mine',    label: 'My tasks' },
+  { key: 'missing', label: 'Missing gear' },
+  { key: 'repairs', label: 'Repairs' },
+  { key: 'billing', label: 'Billing' }
+];
+function flagInView(x, view) {
+  if (!view) return true;
+  const t = taskFor(x.key);
+  if (view === 'mine')    return !!t && t.assignee === (ME && ME.id) && t.status !== 'resolved';
+  if (view === 'missing') return flagCategory(x) === 'missing';
+  if (view === 'repairs') return x.kind === 'svc' || flagCategory(x) === 'repairs';
+  if (view === 'billing') return !!t && t.tag === 'billing';
+  return true;
+}
+
+/* Small assignment/status strip appended to each open flag card. */
+function taskStripHTML(x) {
+  const t = taskFor(x.key);
+  if (!t || t.status === 'resolved' && !t.assignee) {
+    return `<div class="fr-task"><button class="btn ghost sm" data-task="${x.key}">＋ Assign / task</button></div>`;
+  }
+  const st = TASK_STATUS[t.status] || TASK_STATUS.open;
+  const bits = [];
+  if (t.assignee) bits.push(esc(userName(t.assignee)));
+  if (t.priority && t.priority !== 'normal') bits.push((TASK_PRIORITY[t.priority] || t.priority) + ' priority');
+  if (t.due) bits.push('due ' + fmtDate(new Date(t.due + 'T00:00:00').getTime()));
+  if (t.notes && t.notes.length) bits.push(`${t.notes.length} note${t.notes.length === 1 ? '' : 's'}`);
+  return `<div class="fr-task">
+      <span class="pill ${st.cls}"><i class="dot"></i>${st.label}</span>
+      ${bits.length ? `<span class="ft-bits">${bits.join(' · ')}</span>` : ''}
+      <button class="btn ghost sm" data-task="${x.key}" style="margin-left:auto">Update</button>
+    </div>`;
+}
+
+/* Assign / update the task attached to a flag key. `label` is the unit name. */
+function taskSheet(key, label) {
+  if (!can('resolveFlags')) return toast('Not permitted.');
+  const t = taskFor(key) || {};
+  Sheet.open('Task · ' + (label || ''), `
+    <label class="f"><span>Assigned to</span>
+      <select class="inp" id="tkAssignee">
+        <option value="">— Unassigned —</option>
+        ${activeUserList().map(([uid, u]) => `<option value="${uid}" ${t.assignee === uid ? 'selected' : ''}>${esc(u.name)} · ${ROLES[u.role] || u.role}</option>`).join('')}
+      </select></label>
+    <div class="row" style="gap:8px">
+      <label class="f grow" style="margin:0"><span>Priority</span>
+        <select class="inp" id="tkPriority">
+          ${Object.entries(TASK_PRIORITY).map(([k, l]) => `<option value="${k}" ${(t.priority || 'normal') === k ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>
+      <label class="f grow" style="margin:0"><span>Due date</span>
+        <input class="inp" id="tkDue" type="date" value="${esc(t.due || '')}"></label>
+    </div>
+    <label class="f"><span>Status</span>
+      <select class="inp" id="tkStatus">
+        ${Object.entries(TASK_STATUS).map(([k, v]) => `<option value="${k}" ${(t.status || 'open') === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+      </select></label>
+    <label class="f row" style="align-items:center;gap:8px">
+      <input type="checkbox" id="tkBilling" ${t.tag === 'billing' ? 'checked' : ''}>
+      <span style="text-transform:none;font-size:14px;font-weight:600;letter-spacing:0">Billing-related issue</span></label>
+    ${(t.notes && t.notes.length) ? `<div class="section-title" style="margin-left:0">Notes</div>
+      ${t.notes.map(n => `<div class="card" style="margin:0 0 8px">
+        <div class="muted" style="margin-bottom:2px">${esc(userName(n.by))} · ${fmtWhen(n.at)}</div>${esc(n.text)}</div>`).join('')}` : ''}
+    <label class="f"><span>Add a note (optional)</span>
+      <textarea class="inp" id="tkNote" rows="2" placeholder="Internal comment / resolution note"></textarea></label>
+    <div class="err" id="tkErr"></div>
+  `, `<button class="btn ghost" id="tkCancel">Cancel</button>
+      <button class="btn red" id="tkSave">Save task</button>`);
+
+  $('#tkCancel').onclick = () => Sheet.close();
+  $('#tkSave').onclick = () => {
+    const notes = (t.notes || []).slice();
+    const noteText = $('#tkNote').value.trim();
+    if (noteText) notes.push({ by: ME.id, at: Date.now(), text: noteText });
+    const rec = {
+      key, assignee: $('#tkAssignee').value || null,
+      priority: $('#tkPriority').value, due: $('#tkDue').value || null,
+      status: $('#tkStatus').value, tag: $('#tkBilling').checked ? 'billing' : null,
+      notes, updatedAt: Date.now(), updatedBy: ME.id
+    };
+    Store.set('tasks/' + key, rec);
+    Sheet.close(); toast('Task saved'); renderFlags();
+  };
+}
 
 function flagItems() {
   const thresh = settings().deployedDays;
@@ -5205,8 +5318,7 @@ function renderDashboard() {
   const L = dashLists();
   const openJobs = activeJobs().length;
   const repairs  = Object.values(D().service || {}).filter(t => (SERVICE_STATUS[t.status] || {}).open).length;
-  const countIssues = Object.values(D().flags || {})
-    .filter(f => !f.resolved && (f.type === FLAG_MISSING || f.type === FLAG_WRONG)).length;
+  const countIssues = Object.values(D().checks || {}).filter(c => checkReview(c) === 'pending').length;
   const openFlags = flagItems().open.length;   // flags live on Home now — badge the action
 
   // Today's gear movement, newest first.
@@ -5237,7 +5349,7 @@ function renderDashboard() {
       ${tile(L.missing.length,    'Missing',         'm-missing', 'data-drill="missing"')}
       ${tile(L.overdue.length,    'Overdue',         'm-overdue', 'data-drill="overdue"')}
       ${tile(repairs,             'Repair tickets',  'm-repairs', 'data-go="flags"')}
-      ${tile(countIssues,         'Count issues',    'm-count',   'data-go="flags"')}
+      ${tile(countIssues,         'Counts to review','m-count',   'data-go="counts"')}
     </div>
 
     <div class="dash-sec">Quick actions</div>
@@ -5404,6 +5516,7 @@ function flagCard(x, mode) {
       <div class="fr-actions">
         <button class="btn ghost sm" data-reopen="${x.key}">Reopen</button>
       </div>` : '')}
+    ${mode === 'open' && canClear ? taskStripHTML(x) : ''}
   </div>`;
 }
 
@@ -5421,8 +5534,9 @@ function renderFlags() {
   const catCounts = {};
   open.forEach(x => { const c = flagCategory(x); catCounts[c] = (catCounts[c] || 0) + 1; });
   if (flagFilter && !catCounts[flagFilter]) flagFilter = '';   // filtered category emptied out — fall back to All
-  const openShown    = flagFilter ? open.filter(x => flagCategory(x) === flagFilter) : open;
-  const clearedShown = flagFilter ? cleared.filter(x => flagCategory(x) === flagFilter) : cleared;
+  const passes = x => flagInView(x, flagView) && (!flagFilter || flagCategory(x) === flagFilter);
+  const openShown    = open.filter(passes);
+  const clearedShown = cleared.filter(passes);
   const list = $('#flagsList');
 
   if (!can('resolveFlags')) {
@@ -5470,8 +5584,11 @@ function renderFlags() {
     ? `No ${(FLAG_CATS.find(c => c.key === flagFilter) || {}).label || 'flagged'} items.`
     : `✓ Everything looks good`;
 
+  const viewsHTML = `<div class="flag-views" id="flagViews">${FLAG_VIEWS.map(v =>
+    `<button class="chip ${flagView === v.key ? 'on' : ''}" data-fv="${v.key}">${v.label} <span class="muted">${open.filter(x => flagInView(x, v.key)).length}</span></button>`).join('')}</div>`;
+
   list.innerHTML =
-    summaryHTML + tabsHTML
+    summaryHTML + viewsHTML + tabsHTML
     + (foundCount > 1 && (!flagFilter || flagFilter === 'recovered')
         ? `<div class="btn-row" style="margin:12px 14px 0"><button class="btn red" id="flagConfirmAll">Confirm all ${foundCount} recoveries</button></div>` : '')
     + (autoCount > 1 && !flagFilter
@@ -5487,7 +5604,11 @@ function renderFlags() {
       </details>` : '');
 
   $$('#flagTabs [data-fc]').forEach(b => b.onclick = () => { flagFilter = b.dataset.fc; renderFlags(); });
+  $$('#flagViews [data-fv]').forEach(b => b.onclick = () => { flagView = b.dataset.fv; renderFlags(); });
   const item = k => renderFlags._items[k];
+  $$('#flagsList [data-task]').forEach(b => b.onclick = () => {
+    const it = item(b.dataset.task); taskSheet(b.dataset.task, it ? it.unit.label : '');
+  });
   $$('#flagsList [data-drill]').forEach(b => b.onclick = () => dashDrill(b.dataset.drill));
   $$('#flagsList [data-unit]').forEach(c => c.onclick = () => openUnit(c.dataset.unit));
   $$('#flagsList [data-resolve]').forEach(b => b.onclick = () => resolveFlag(b.dataset.resolve, 'resolved'));
@@ -6149,6 +6270,148 @@ function refreshProvList(from, to) {
 }
 
 /* ---------------------------------------------------------------------------
+   14d. COUNTS VIEW — every inventory count submitted by staff, filterable, with
+   a per-count discrepancy detail + review status. Office/admin only.
+   --------------------------------------------------------------------------- */
+const COUNT_REVIEW = {
+  pending:  { label: 'Pending review', cls: 's-broken'    },
+  reviewed: { label: 'Reviewed',       cls: 's-servicing' },
+  resolved: { label: 'Resolved',       cls: 's-available' }
+};
+/* Effective review status: explicit review wins; a clean or auto-applied
+   (trusted) count needs nothing and reads as resolved; otherwise pending. */
+function checkReview(c) {
+  if (c.review && c.review.status) return c.review.status;
+  if (!c.missing && !c.extra) return 'resolved';
+  const fl = Object.values(D().flags || {}).filter(f => f.checkId === c.id);
+  if (fl.length && fl.every(f => f.resolved && /automatically/.test(f.resolved.action || ''))) return 'resolved';
+  return 'pending';
+}
+function checkAutoApplied(c) {
+  const fl = Object.values(D().flags || {}).filter(f => f.checkId === c.id);
+  return fl.length > 0 && fl.every(f => f.resolved && /automatically/.test(f.resolved.action || ''));
+}
+
+let countsFilter = { person: '', from: '', to: '', loc: '', status: '' };
+function filteredChecks() {
+  const f = countsFilter;
+  const fromMs = f.from ? new Date(f.from + 'T00:00:00').getTime() : null;
+  const toMs   = f.to ? new Date(f.to + 'T00:00:00').getTime() + DAY : null;
+  return Object.values(D().checks || {}).filter(c => {
+    if (f.person && (c.by || c.byName) !== f.person) return false;
+    if (f.loc && c.loc !== f.loc) return false;
+    if (fromMs != null && c.at < fromMs) return false;
+    if (toMs != null && c.at >= toMs) return false;
+    if (f.status && checkReview(c) !== f.status) return false;
+    return true;
+  }).sort((a, b) => b.at - a.at);
+}
+
+const COUNT_HEADERS = ['Date', 'Time', 'Staff', 'Location', 'Expected', 'Counted',
+  'Missing', 'Extra', 'Applied', 'Review status'];
+function countsSheetRows(list) {
+  const rows = [COUNT_HEADERS.slice()];
+  list.forEach(c => {
+    const d = new Date(c.at);
+    rows.push([d.toLocaleDateString('en-CA'), d.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit' }),
+      c.byName || userName(c.by), c.locName || locKeyName(c.loc || ''),
+      c.expected || 0, c.seen || 0, c.missing || 0, c.extra || 0,
+      checkAutoApplied(c) ? 'Auto-applied' : 'Manual review',
+      (COUNT_REVIEW[checkReview(c)] || {}).label || 'Pending review']);
+  });
+  return rows;
+}
+
+function renderCounts() {
+  const host = $('#countsBody'); if (!host) return;
+  if (!can('resolveFlags')) { host.innerHTML = `<div class="empty">Counts are available to managers.</div>`; return; }
+  const all = Object.values(D().checks || {});
+  // Distinct people / locations present in the log, for the filter selects.
+  const people = {}; const locs = {};
+  all.forEach(c => { const k = c.by || c.byName; if (k) people[k] = c.byName || userName(c.by);
+                     if (c.loc) locs[c.loc] = c.locName || locKeyName(c.loc); });
+  const list = filteredChecks();
+
+  const sel = (id, val, opts) => `<select class="inp" id="${id}"><option value="">${opts.all}</option>${
+    opts.items.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+
+  host.innerHTML = `
+    <div class="rep-controls" style="flex-wrap:wrap">
+      <label class="f grow" style="margin:0;min-width:140px"><span>Person</span>
+        ${sel('cfPerson', countsFilter.person, { all: 'Everyone', items: Object.entries(people) })}</label>
+      <label class="f grow" style="margin:0;min-width:140px"><span>Location</span>
+        ${sel('cfLoc', countsFilter.loc, { all: 'All locations', items: Object.entries(locs) })}</label>
+    </div>
+    <div class="rep-controls" style="flex-wrap:wrap">
+      <label class="f grow" style="margin:0"><span>From</span><input class="inp" id="cfFrom" type="date" value="${countsFilter.from}"></label>
+      <label class="f grow" style="margin:0"><span>To</span><input class="inp" id="cfTo" type="date" value="${countsFilter.to}"></label>
+      <label class="f grow" style="margin:0;min-width:140px"><span>Status</span>
+        ${sel('cfStatus', countsFilter.status, { all: 'Any status', items: Object.entries(COUNT_REVIEW).map(([k, v]) => [k, v.label]) })}</label>
+    </div>
+    <div class="rep-actions">
+      <span class="muted" style="align-self:center;margin-right:auto">${list.length} count${list.length === 1 ? '' : 's'}</span>
+      <button class="btn ghost sm" id="cXlsx">Export .xlsx</button>
+      <button class="btn ghost sm" id="cCsv">Export .csv</button>
+    </div>
+    ${list.length ? `<div class="rep-table-wrap" style="margin:0 14px"><table class="rep-table">
+      <tr><th>Date</th><th>Staff</th><th>Location</th><th>Exp</th><th>Count</th><th>Miss</th><th>Extra</th><th>Status</th></tr>
+      ${list.map(c => { const rv = COUNT_REVIEW[checkReview(c)] || COUNT_REVIEW.pending;
+        return `<tr class="tap" data-chk="${c.id}">
+          <td>${fmtDate(c.at)}<div class="muted">${new Date(c.at).toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit' })}</div></td>
+          <td>${esc(c.byName || userName(c.by))}</td>
+          <td>${esc(c.locName || locKeyName(c.loc || ''))}${c.partial ? '<div class="muted">partial</div>' : ''}</td>
+          <td>${c.expected || 0}</td><td>${c.seen || 0}</td>
+          <td>${c.missing || 0}</td><td>${c.extra || 0}</td>
+          <td><span class="pill ${rv.cls}"><i class="dot"></i>${rv.label}</span></td></tr>`; }).join('')}
+    </table></div>` : `<div class="empty">No counts match these filters.</div>`}
+    <div style="height:20px"></div>`;
+
+  const bind = (id, key) => { const el = $('#' + id); if (el) el.onchange = () => { countsFilter[key] = el.value; renderCounts(); }; };
+  bind('cfPerson', 'person'); bind('cfLoc', 'loc'); bind('cfFrom', 'from'); bind('cfTo', 'to'); bind('cfStatus', 'status');
+  $('#cXlsx').onclick = () => { if (!list.length) return toast('Nothing to export.'); downloadXLSX(`libcan-counts-${today()}.xlsx`, countsSheetRows(list)); toast('Counts exported'); };
+  $('#cCsv').onclick  = () => { if (!list.length) return toast('Nothing to export.'); downloadCSV(`libcan-counts-${today()}.csv`, countsSheetRows(list)); toast('Counts exported'); };
+  $$('#countsBody [data-chk]').forEach(r => r.onclick = () => countDetailSheet(r.dataset.chk));
+}
+
+function countDetailSheet(id) {
+  const c = (D().checks || {})[id]; if (!c) return;
+  const flags = Object.values(D().flags || {}).filter(f => f.checkId === id);
+  const rv = COUNT_REVIEW[checkReview(c)] || COUNT_REVIEW.pending;
+  const row = (label, val) => `<div class="row between" style="padding:5px 0;border-bottom:1px solid #eee">
+    <span class="muted">${label}</span><span style="font-weight:700">${val}</span></div>`;
+  Sheet.open('Count · ' + (c.locName || locKeyName(c.loc || '')), `
+    <div style="margin-bottom:10px"><span class="pill ${rv.cls}"><i class="dot"></i>${rv.label}</span>
+      ${checkAutoApplied(c) ? '<span class="pill s-available" style="margin-left:6px"><i class="dot"></i>Auto-applied</span>' : ''}
+      ${c.partial ? '<span class="pill s-servicing" style="margin-left:6px"><i class="dot"></i>Partial</span>' : ''}</div>
+    ${row('Counted by', esc(c.byName || userName(c.by)))}
+    ${row('When', fmtDate(c.at) + ' · ' + new Date(c.at).toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit' }))}
+    ${row('Location', esc(c.locName || locKeyName(c.loc || '')))}
+    ${row('Expected', c.expected || 0)}
+    ${row('Counted present', c.seen || 0)}
+    ${row('Missing', c.missing || 0)}
+    ${row('Extra / wrong place', c.extra || 0)}
+    <div class="section-title" style="margin-left:0">Discrepancies (${flags.length})</div>
+    ${flags.length ? flags.map(f => { const u = unit(f.unitId);
+      return `<div class="card tap" data-unit="${f.unitId}" style="margin:0 0 8px">
+        <div class="row between"><b>${esc(u ? u.label : f.unitId)}</b>
+          <span class="mono muted">${esc(f.unitId)}</span></div>
+        <div class="muted" style="margin-top:2px">${esc(f.note || f.type)}</div>
+        ${f.resolved ? `<div class="muted" style="margin-top:2px">✓ ${esc(f.resolved.action || 'resolved')}</div>` : ''}
+      </div>`; }).join('') : `<div class="muted">No discrepancies — everything reconciled.</div>`}
+    ${c.review && c.review.notes ? `<div class="section-title" style="margin-left:0">Review note</div>
+      <div class="card">${esc(c.review.notes)}</div>` : ''}
+  `, `<button class="btn ghost" id="cdReviewed">Mark reviewed</button>
+      <button class="btn red" id="cdResolved">Mark resolved</button>`);
+  $$('#sheetBody [data-unit]').forEach(el => el.onclick = () => openUnit(el.dataset.unit));
+  const setReview = status => {
+    Store.set(`checks/${id}/review`, { status, by: ME.id, at: Date.now(), notes: (c.review && c.review.notes) || null });
+    toast('Count marked ' + status); Sheet.close(); renderCounts();
+  };
+  $('#cdReviewed').onclick = () => setReview('reviewed');
+  $('#cdResolved').onclick = () => setReview('resolved');
+}
+
+/* ---------------------------------------------------------------------------
    15. SETTINGS TAB
    --------------------------------------------------------------------------- */
 function renderSettings() {
@@ -6232,6 +6495,7 @@ function renderSettings() {
         ${Store.ref ? (Store.online ? 'synced to Firebase' : 'Firebase offline') : 'local only'}
       </div>
       ${can('viewCosts') ? `<button class="btn red block" id="sReports">📊 Reports — billing &amp; Proven weekly</button>` : ''}
+      ${can('resolveFlags') ? `<button class="btn ghost block" id="sCounts" style="margin-top:8px">🧮 Inventory counts &amp; review</button>` : ''}
       ${can('viewCosts') ? `<button class="btn ghost block" id="sXlsxAll" style="margin-top:8px">Export job costing (.xlsx)</button>` : ''}
       <button class="btn ghost block" id="sBackup" style="margin-top:8px">Export all data (.json backup)</button>
       ${can('delete') ? `<button class="btn ghost block" id="sRestore" style="margin-top:8px">Import data (restore a backup)…</button>
@@ -6325,6 +6589,7 @@ function renderSettings() {
   };
   const wireS = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
   wireS('#sReports', () => go('reports'));
+  wireS('#sCounts', () => go('counts'));
   wireS('#sXlsxAll', exportAllJobsXLSX);
   wireS('#sBackup',  downloadBackup);
   wireS('#sRestore', () => $('#sRestoreFile').click());
@@ -6523,6 +6788,7 @@ function renderAll() {
   if (currentView === 'equipment') renderEquipment();
   if (currentView === 'jobs')      renderJobs();
   if (currentView === 'reports')   renderReports();
+  if (currentView === 'counts')    renderCounts();
   if (currentView === 'settings')  renderSettings();
   if (currentView === 'map')       MapView.refresh();
 }
