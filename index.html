@@ -546,6 +546,13 @@ textarea.inp{min-height:76px;resize:vertical}
   border-top:1px dashed var(--grey-2);flex-wrap:wrap}
 .fr-task .ft-bits{font-size:12px;color:var(--grey-3)}
 
+/* ---------- Admin (More) grouped areas ---------- */
+.sgroup.admin-grp{border-top:1px solid var(--grey-2);margin:0}
+.sgroup.admin-grp > summary{font-size:16px;font-weight:800;padding:15px 16px;letter-spacing:-.01em}
+.sgroup.admin-grp > summary .grp-sub{display:block;font-size:12px;font-weight:600;color:var(--grey-3);letter-spacing:0;margin-top:2px}
+.admin-grp-body{padding:0 0 10px}
+.admin-grp-body .section-title.brk{margin-left:0}
+
 /* ---------- Flags tab: manager inbox ---------- */
 .flags-start{display:flex;align-items:center;gap:10px;width:calc(100% - 28px);margin:14px 14px 0;
   border:0;border-radius:12px;padding:14px 16px;cursor:pointer;background:var(--red);color:#fff;
@@ -6441,119 +6448,7 @@ function renderSettings() {
         <div class="mono muted" style="font-size:11px">${esc(u.email || (u.username || '') + '@' + APP_DOMAIN)}</div></div>
     </div>`).join('');
 
-  body.innerHTML = `
-    <div class="section-title brk">Account</div>
-    <div class="card"><b>${esc(ME.name)}</b><div class="muted">${ROLES[ME.role]}</div></div>
-    <div class="btn-row"><button class="btn ghost" id="sChangePw">Change password</button><button class="btn ghost" id="sOut">Sign out</button></div>
-
-    <div class="section-title brk">Flag thresholds</div>
-    <div class="card">
-      <label class="f"><span>Deployed too long (days)</span>
-        <input class="inp" id="sDays" type="number" min="1" value="${s.deployedDays}"></label>
-      <label class="f"><span>Partial-day billing</span>
-        <select class="inp" id="sRound">
-          <option value="up"      ${s.rounding === 'up' ? 'selected' : ''}>Round up (any part of a day = full day)</option>
-          <option value="nearest" ${s.rounding === 'nearest' ? 'selected' : ''}>Round to nearest day</option>
-        </select></label>
-      <button class="btn red block" id="sSave">Save</button>
-    </div>
-
-    <div class="section-title brk">Counts</div>
-    <div class="card">
-      <label class="f"><span>Whose count is taken as truth</span>
-        <select class="inp" id="sTrust">
-          ${Object.entries(COUNT_TRUST).map(([k, v]) =>
-            `<option value="${k}" ${s.countTrust === k ? 'selected' : ''}>${v.label}</option>`).join('')}
-        </select></label>
-      <div class="muted">
-        A trusted count corrects the records on the spot: units seen in the wrong
-        place get moved, units not found get marked Missing. Nothing waits for
-        review. Anyone else's count raises flags for a manager instead.
-      </div>
-      <button class="btn red block" id="sTrustSave" style="margin-top:10px">Save</button>
-    </div>
-
-    <div class="section-title brk">Rates by category</div>
-    <div class="card">
-      ${CATEGORIES.map(c => {
-        const us = units().filter(u => u.category === c);
-        if (!us.length) return '';
-        const r = us[0].rate;
-        return `<div class="row between" style="padding:6px 0;border-bottom:1px solid #eee">
-          <span class="grow">${c} <span class="muted">(${us.length})</span></span>
-          <input class="inp" style="width:96px;padding:7px" type="number" step="0.01"
-                 data-cat="${c}" value="${r}">
-        </div>`;
-      }).join('')}
-      <button class="btn ghost block" id="sRates" style="margin-top:10px">Apply category rates to all units</button>
-    </div>
-
-    <div class="section-title brk">Data</div>
-    <div class="card">
-      <div class="muted" style="margin-bottom:8px">
-        ${units().length} units · ${jobs().length} jobs ·
-        ${Store.ref ? (Store.online ? 'synced to Firebase' : 'Firebase offline') : 'local only'}
-      </div>
-      ${can('viewCosts') ? `<button class="btn red block" id="sReports">📊 Reports — billing &amp; Proven weekly</button>` : ''}
-      ${can('resolveFlags') ? `<button class="btn ghost block" id="sCounts" style="margin-top:8px">🧮 Inventory counts &amp; review</button>` : ''}
-      ${can('viewCosts') ? `<button class="btn ghost block" id="sXlsxAll" style="margin-top:8px">Export job costing (.xlsx)</button>` : ''}
-      <button class="btn ghost block" id="sBackup" style="margin-top:8px">Export all data (.json backup)</button>
-      ${can('delete') ? `<button class="btn ghost block" id="sRestore" style="margin-top:8px">Import data (restore a backup)…</button>
-        <input type="file" id="sRestoreFile" accept="application/json,.json" hidden>` : ''}
-      <div class="muted" style="margin-top:8px">
-        The <b>.json backup</b> is a full export — equipment, jobs, costing, service
-        records, users, settings. Importing one replaces everything on every
-        device, so grab a fresh backup before you import.
-      </div>
-      ${can('users') ? `<button class="btn ghost block" id="sImportUM" style="margin-top:8px">Import users &amp; machines…</button>
-        <input type="file" id="sImportUMFile" accept="application/json,.json" hidden>
-        <div class="muted" style="margin-top:8px">
-          Loads a <code>{ "users": {…}, "units": {…} }</code> JSON file and adds/updates
-          those records. Anything already in the app that isn't in the file is left alone.
-        </div>` : ''}
-      ${can('delete') ? `<button class="btn ghost block" id="sWipe" style="margin-top:16px;color:var(--red);border-color:var(--red)">🗑️ Delete everything</button>
-      <div class="muted" style="margin-top:8px">
-        Wipes every unit, job, user, and log — on every device, permanently.
-        Export a backup first if you want any way back.
-      </div>` : ''}
-    </div>
-
-    ${can('viewLog') ? `<div class="section-title brk">Activity</div>
-      <div class="card tap" id="sLog">
-        <div class="row between"><div class="grow"><b>Sign-in history</b>
-          <div class="muted">Who signed in and out, with date and time</div></div>
-          <div class="muted">${Object.keys(D().authlog || {}).length}</div></div>
-      </div>` : ''}
-
-    <div class="section-title brk">Equipment</div>
-    <div class="card">
-      <div class="muted" style="margin-bottom:10px">
-        ${units().filter(u => !isTool(u)).length} in fleet · ${allUnits().filter(u => u.retired && !isTool(u)).length} retired
-      </div>
-      <button class="btn red block" id="sAddUnit">+ Add equipment</button>
-      <button class="btn ghost block" id="sRetired" style="margin-top:8px">View retired units</button>
-      <button class="btn ghost block" id="sQRLabels" style="margin-top:8px">🏷️ Print QR labels for equipment</button>
-      <div class="muted" style="margin-top:8px">Prints a sheet of scannable QR codes (one per unit) to stick on the gear. Use your browser's “Save as PDF” to print later.</div>
-    </div>
-
-    <div class="section-title brk">Tools</div>
-    <div class="card">
-      <div class="muted" style="margin-bottom:10px">
-        ${units().filter(isTool).length} tool${units().filter(isTool).length === 1 ? '' : 's'} tracked
-      </div>
-      <button class="btn red block" id="sAddTool">+ Add a tool</button>
-      <button class="btn ghost block" id="sQRTools" style="margin-top:8px">🏷️ Print QR labels for tools</button>
-      <div class="muted" style="margin-top:8px">Tools track location and an assigned user only — no rental rate or job billing.</div>
-    </div>
-
-    <div class="section-title brk">QR labels</div>
-    <div class="card">
-      <button class="btn red block" id="sQRPick">🏷️ Pick &amp; print QR labels…</button>
-      <div class="muted" style="margin-top:8px">Search your gear, tick the ones you want, and print just those labels together on letter-size paper.</div>
-    </div>
-
-    <div class="section-title brk">Shops</div>
-    ${Object.entries(s.shops).map(([k, sh]) => `
+  const shopsHTML = Object.entries(s.shops).map(([k, sh]) => `
       <div class="card">
         <input class="inp" data-shop="${k}" data-f="name" value="${esc(sh.name)}" style="font-weight:800;margin-bottom:8px">
         <input class="inp" data-shop="${k}" data-f="address" value="${esc(sh.address || '')}"
@@ -6567,11 +6462,134 @@ function renderSettings() {
             <input class="inp" data-shop="${k}" data-f="lng" type="number" step="0.00001" value="${sh.lng}"></label>
         </div>
         <div class="muted" style="margin-top:6px">${units().filter(u => !u.jobId && (u.shop || 'truro') === k).length} units here</div>
-      </div>`).join('')}
-    <div class="btn-row"><button class="btn red" id="sShops">Save shops</button></div>
+      </div>`).join('');
 
-    ${can('users') ? `<div class="section-title brk">Users &amp; logins</div>${userRows}
-      <div class="btn-row"><button class="btn ghost" id="sAddUser">+ Add user</button></div>` : ''}
+  body.innerHTML = `
+    <div class="section-title brk">Account</div>
+    <div class="card"><b>${esc(ME.name)}</b><div class="muted">${ROLES[ME.role]}</div></div>
+    <div class="btn-row"><button class="btn ghost" id="sChangePw">Change password</button><button class="btn ghost" id="sOut">Sign out</button></div>
+
+    <details class="sgroup admin-grp"><summary>Administration<span class="grp-sub">Users, roles &amp; shops</span></summary>
+      <div class="admin-grp-body">
+        ${can('users') ? `<div class="section-title brk">Users &amp; logins</div>${userRows}
+          <div class="btn-row"><button class="btn ghost" id="sAddUser">+ Add user</button></div>` : ''}
+        <div class="section-title brk">Shops</div>
+        ${shopsHTML}
+        <div class="btn-row"><button class="btn red" id="sShops">Save shops</button></div>
+      </div>
+    </details>
+
+    <details class="sgroup admin-grp"><summary>Fleet setup<span class="grp-sub">Equipment, tools, rates &amp; QR labels</span></summary>
+      <div class="admin-grp-body">
+        <div class="section-title brk">Equipment</div>
+        <div class="card">
+          <div class="muted" style="margin-bottom:10px">
+            ${units().filter(u => !isTool(u)).length} in fleet · ${allUnits().filter(u => u.retired && !isTool(u)).length} retired
+          </div>
+          <button class="btn red block" id="sAddUnit">+ Add equipment</button>
+          <button class="btn ghost block" id="sRetired" style="margin-top:8px">View retired units</button>
+          <button class="btn ghost block" id="sQRLabels" style="margin-top:8px">🏷️ Print QR labels for equipment</button>
+          <div class="muted" style="margin-top:8px">Prints a sheet of scannable QR codes (one per unit) to stick on the gear. Use your browser's “Save as PDF” to print later.</div>
+        </div>
+        <div class="section-title brk">Tools</div>
+        <div class="card">
+          <div class="muted" style="margin-bottom:10px">
+            ${units().filter(isTool).length} tool${units().filter(isTool).length === 1 ? '' : 's'} tracked
+          </div>
+          <button class="btn red block" id="sAddTool">+ Add a tool</button>
+          <button class="btn ghost block" id="sQRTools" style="margin-top:8px">🏷️ Print QR labels for tools</button>
+          <div class="muted" style="margin-top:8px">Tools track location and an assigned user only — no rental rate or job billing.</div>
+        </div>
+        <div class="section-title brk">QR labels</div>
+        <div class="card">
+          <button class="btn red block" id="sQRPick">🏷️ Pick &amp; print QR labels…</button>
+          <div class="muted" style="margin-top:8px">Search your gear, tick the ones you want, and print just those labels together on letter-size paper.</div>
+        </div>
+        <div class="section-title brk">Rates by category</div>
+        <div class="card">
+          ${CATEGORIES.map(c => {
+            const us = units().filter(u => u.category === c);
+            if (!us.length) return '';
+            const r = us[0].rate;
+            return `<div class="row between" style="padding:6px 0;border-bottom:1px solid #eee">
+              <span class="grow">${c} <span class="muted">(${us.length})</span></span>
+              <input class="inp" style="width:96px;padding:7px" type="number" step="0.01"
+                     data-cat="${c}" value="${r}">
+            </div>`;
+          }).join('')}
+          <button class="btn ghost block" id="sRates" style="margin-top:10px">Apply category rates to all units</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="sgroup admin-grp" open><summary>Reports &amp; backups<span class="grp-sub">Billing, Proven, counts, exports &amp; backup</span></summary>
+      <div class="admin-grp-body">
+        <div class="card">
+          <div class="muted" style="margin-bottom:8px">
+            ${units().length} units · ${jobs().length} jobs ·
+            ${Store.ref ? (Store.online ? 'synced to Firebase' : 'Firebase offline') : 'local only'}
+          </div>
+          ${can('viewCosts') ? `<button class="btn red block" id="sReports">📊 Reports — billing &amp; Proven weekly</button>` : ''}
+          ${can('resolveFlags') ? `<button class="btn ghost block" id="sCounts" style="margin-top:8px">🧮 Inventory counts &amp; review</button>` : ''}
+          ${can('viewCosts') ? `<button class="btn ghost block" id="sXlsxAll" style="margin-top:8px">Export job costing (.xlsx)</button>` : ''}
+          <button class="btn ghost block" id="sBackup" style="margin-top:8px">Export all data (.json backup)</button>
+          ${can('delete') ? `<button class="btn ghost block" id="sRestore" style="margin-top:8px">Import data (restore a backup)…</button>
+            <input type="file" id="sRestoreFile" accept="application/json,.json" hidden>` : ''}
+          <div class="muted" style="margin-top:8px">
+            The <b>.json backup</b> is a full export — equipment, jobs, costing, service
+            records, users, settings. Importing one replaces everything on every
+            device, so grab a fresh backup before you import.
+          </div>
+          ${can('users') ? `<button class="btn ghost block" id="sImportUM" style="margin-top:8px">Import users &amp; machines…</button>
+            <input type="file" id="sImportUMFile" accept="application/json,.json" hidden>
+            <div class="muted" style="margin-top:8px">
+              Loads a <code>{ "users": {…}, "units": {…} }</code> JSON file and adds/updates
+              those records. Anything already in the app that isn't in the file is left alone.
+            </div>` : ''}
+          ${can('delete') ? `<button class="btn ghost block" id="sWipe" style="margin-top:16px;color:var(--red);border-color:var(--red)">🗑️ Delete everything</button>
+          <div class="muted" style="margin-top:8px">
+            Wipes every unit, job, user, and log — on every device, permanently.
+            Export a backup first if you want any way back.
+          </div>` : ''}
+        </div>
+      </div>
+    </details>
+
+    <details class="sgroup admin-grp"><summary>System settings<span class="grp-sub">Thresholds, billing rounding, counts &amp; sign-in log</span></summary>
+      <div class="admin-grp-body">
+        <div class="section-title brk">Flag thresholds</div>
+        <div class="card">
+          <label class="f"><span>Deployed too long (days)</span>
+            <input class="inp" id="sDays" type="number" min="1" value="${s.deployedDays}"></label>
+          <label class="f"><span>Partial-day billing</span>
+            <select class="inp" id="sRound">
+              <option value="up"      ${s.rounding === 'up' ? 'selected' : ''}>Round up (any part of a day = full day)</option>
+              <option value="nearest" ${s.rounding === 'nearest' ? 'selected' : ''}>Round to nearest day</option>
+            </select></label>
+          <button class="btn red block" id="sSave">Save</button>
+        </div>
+        <div class="section-title brk">Counts</div>
+        <div class="card">
+          <label class="f"><span>Whose count is taken as truth</span>
+            <select class="inp" id="sTrust">
+              ${Object.entries(COUNT_TRUST).map(([k, v]) =>
+                `<option value="${k}" ${s.countTrust === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </select></label>
+          <div class="muted">
+            A trusted count corrects the records on the spot: units seen in the wrong
+            place get moved, units not found get marked Missing. Nothing waits for
+            review. Anyone else's count raises flags for a manager instead.
+          </div>
+          <button class="btn red block" id="sTrustSave" style="margin-top:10px">Save</button>
+        </div>
+        ${can('viewLog') ? `<div class="section-title brk">Activity</div>
+          <div class="card tap" id="sLog">
+            <div class="row between"><div class="grow"><b>Sign-in history</b>
+              <div class="muted">Who signed in and out, with date and time</div></div>
+              <div class="muted">${Object.keys(D().authlog || {}).length}</div></div>
+          </div>` : ''}
+      </div>
+    </details>
     <div style="height:20px"></div>`;
 
   $('#sOut').onclick = signOut;
