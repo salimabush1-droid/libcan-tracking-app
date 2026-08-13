@@ -512,6 +512,8 @@ textarea.inp{min-height:76px;resize:vertical}
 .dash-act.primary{background:var(--red);border-color:var(--red);color:#fff}
 .dash-act svg{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .dash-act:active{filter:brightness(.96)}
+.qa-badge{margin-left:auto;background:var(--red);color:#fff;font-size:12px;font-weight:800;
+  min-width:22px;height:22px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
 .actlist{margin:0 14px}
 .actrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee;font-size:13px}
 .actrow .apill{flex:0 0 auto;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;
@@ -524,6 +526,19 @@ textarea.inp{min-height:76px;resize:vertical}
 /* ---------- Jobs / dispatch board toolbar ---------- */
 .jobs-toolbar{margin:12px 14px 0}
 .jobs-toolbar .chips{margin-top:8px;overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch}
+
+/* ---------- Reports view ---------- */
+.rep-tabs{display:flex;gap:8px;margin:12px 14px}
+.rep-tab{flex:1;border:1.5px solid var(--grey-2);background:#fff;border-radius:10px;padding:11px;
+  font-weight:800;font-size:13px;color:var(--ink);cursor:pointer;min-height:44px}
+.rep-tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.rep-controls{display:flex;gap:8px;align-items:flex-end;margin:0 14px 8px}
+.rep-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 14px}
+.rep-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.rep-table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap}
+.rep-table th{text-align:left;color:var(--grey-3);font-weight:800;font-size:11px;text-transform:uppercase;
+  letter-spacing:.04em;padding:4px 8px 4px 0;border-bottom:1px solid var(--grey-2)}
+.rep-table td{padding:5px 8px 5px 0;border-bottom:1px solid #f0f0f0}
 
 /* ---------- Flags tab: manager inbox ---------- */
 .flags-start{display:flex;align-items:center;gap:10px;width:calc(100% - 28px);margin:14px 14px 0;
@@ -801,6 +816,10 @@ textarea.inp{min-height:76px;resize:vertical}
     </section>
 
     <!-- SETTINGS -->
+    <section class="view" id="view-reports">
+      <div id="reportsBody"></div>
+    </section>
+
     <section class="view" id="view-settings">
       <div id="settingsBody"></div>
     </section>
@@ -817,9 +836,6 @@ textarea.inp{min-height:76px;resize:vertical}
     <button class="tab" data-view="jobs">
       <svg viewBox="0 0 24 24"><path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>
       Jobs</button>
-    <button class="tab" data-view="flags">
-      <svg viewBox="0 0 24 24"><path d="M4 21V4M4 4h13l-2.5 4L17 12H4"/></svg>
-      Flags<span class="badge" id="flagBadge" hidden></span></button>
     <button class="tab" data-view="settings">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.5 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 14.6a2 2 0 1 1 0-4 1.6 1.6 0 0 0 1.7-2.8 2 2 0 1 1 2.8-2.8 1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0 1.6 1.6 0 0 0 2.7 1.1 2 2 0 1 1 2.8 2.8A1.6 1.6 0 0 0 21 10.4a2 2 0 1 1 0 4Z"/></svg>
       More</button>
@@ -2240,9 +2256,6 @@ function applyRoleUI() {
   $('#tabs').style.display     = staff ? 'none' : '';
   $('#topScan').style.display  = staff ? 'none' : '';
   const full = $('#scanFull');  if (full) full.style.display = staff ? 'none' : '';
-  const flagsTab = $('#tabs [data-view="flags"]');
-  const showFlags = can('resolveFlags');
-  if (flagsTab) flagsTab.style.display = showFlags ? '' : 'none';
   if (staff) return go('staff');
   // Office/admin land on the dashboard — the map now lives inside it.
   go('dashboard');
@@ -2321,7 +2334,7 @@ document.getElementById('pwToggle').onclick = e => {
    7. ROUTER — bottom tabs
    --------------------------------------------------------------------------- */
 let currentView = 'map';
-const VIEW_TITLES = { dashboard:'Dashboard', staff:'Count', map:'Map', equipment:'Equipment / Tools', jobs:'Jobs', flags:'Flags', settings:'Settings' };
+const VIEW_TITLES = { dashboard:'Dashboard', staff:'Count', map:'Map', equipment:'Equipment / Tools', jobs:'Jobs', flags:'Flags', reports:'Reports', settings:'Settings' };
 
 $$('#tabs .tab').forEach(btn => btn.onclick = () => go(btn.dataset.view));
 $$('#mapFilters .chip').forEach(btn => btn.onclick = () => MapView.setFilter(btn.dataset.mf));
@@ -2333,6 +2346,7 @@ function go(view) {
   $('#viewTitle').textContent = VIEW_TITLES[view];
   if (view === 'map') MapView.ensure(), MapView.refresh();
   if (view === 'dashboard') { renderDashboard(); DashMap.ensure(); }
+  if (view === 'reports') renderReports();
   renderAll();
 }
 
@@ -3401,9 +3415,20 @@ function checkInPicker() {
 /* Create (no id) or edit (id) a job. Address is re-validated through the
    geocoder on edit too — keeping the old one is fine, but any change has to
    resolve to real coordinates. */
+/* Office billing lifecycle for a job. Colours reuse the status-pill classes. */
+const BILLING_STATUS = {
+  draft:    { label: 'Draft',            cls: 's-servicing' },
+  ready:    { label: 'Ready to invoice', cls: 's-deployed'  },
+  invoiced: { label: 'Invoiced',         cls: 's-available' },
+  paid:     { label: 'Paid',             cls: 's-available' }
+};
+
 function jobSheet(id, then) {
   const j = id ? job(id) : null;
   let picked = j ? { address: j.address, lat: j.lat, lng: j.lng } : null;
+  const bill = j || {};
+  const billField = (lbl, fid, val, ph = '', type = 'text') =>
+    `<label class="f"><span>${lbl}</span><input class="inp" id="${fid}" type="${type}" value="${esc(val || '')}" placeholder="${esc(ph)}"></label>`;
 
   Sheet.open(j ? 'Edit job' : 'New job', `
     <label class="f"><span>Job name</span>
@@ -3419,6 +3444,28 @@ function jobSheet(id, then) {
     <label class="f"><span>Start date</span><input class="inp" id="jStart" type="date"
       value="${j ? (j.start || '') : new Date().toISOString().slice(0, 10)}"></label>
     <label class="f"><span>Notes</span><textarea class="inp" id="jNotes">${esc(j ? j.notes : '')}</textarea></label>
+
+    ${can('viewCosts') ? `<details class="sgroup" ${j && (j.jobNumber || j.customerName || j.claimNumber) ? 'open' : ''}>
+      <summary>Office / billing details</summary>
+      <div style="padding-top:8px">
+        ${billField('Job number', 'jNum', bill.jobNumber, 'e.g. 24-101')}
+        ${billField('Claim number', 'jClaim', bill.claimNumber, 'insurance claim #')}
+        ${billField('Customer contact', 'jCust', bill.customerName, 'contact name')}
+        ${billField('Customer phone', 'jPhone', bill.customerPhone, '', 'tel')}
+        ${billField('Customer email', 'jEmail', bill.customerEmail, '', 'email')}
+        ${billField('Insurance company', 'jInsurer', bill.insurer)}
+        ${billField('Adjuster', 'jAdjuster', bill.adjuster)}
+        ${billField('PO number', 'jPO', bill.poNumber)}
+        <label class="f"><span>Billing status</span>
+          <select class="inp" id="jBillStatus">
+            ${Object.entries(BILLING_STATUS).map(([k, v]) =>
+              `<option value="${k}" ${(bill.billingStatus || 'draft') === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+          </select></label>
+        ${billField('Invoice number', 'jInvNum', bill.invoiceNumber)}
+        ${billField('Invoice date', 'jInvDate', bill.invoiceDate, '', 'date')}
+        <label class="f"><span>Billing notes</span><textarea class="inp" id="jBillNotes">${esc(bill.billingNotes || '')}</textarea></label>
+      </div>
+    </details>` : ''}
     <div class="err" id="jErr"></div>
   `, `<button class="btn ghost" id="jCancel">Cancel</button>
       <button class="btn red" id="jSave">${j ? 'Save changes' : 'Create job'}</button>`);
@@ -3442,6 +3489,18 @@ function jobSheet(id, then) {
       createdBy: j ? j.createdBy : ME.id,
       createdAt: j ? j.createdAt : Date.now()
     });
+    // Office/billing fields — only present in the sheet for cost-viewing roles,
+    // so guard each read; untouched fields keep their existing value via j spread.
+    if (can('viewCosts') && $('#jNum')) {
+      Object.assign(rec, {
+        jobNumber: $('#jNum').value.trim(), claimNumber: $('#jClaim').value.trim(),
+        customerName: $('#jCust').value.trim(), customerPhone: $('#jPhone').value.trim(),
+        customerEmail: $('#jEmail').value.trim(), insurer: $('#jInsurer').value.trim(),
+        adjuster: $('#jAdjuster').value.trim(), poNumber: $('#jPO').value.trim(),
+        billingStatus: $('#jBillStatus').value, invoiceNumber: $('#jInvNum').value.trim(),
+        invoiceDate: $('#jInvDate').value, billingNotes: $('#jBillNotes').value.trim()
+      });
+    }
     if (j) { rec.editedAt = Date.now(); rec.editedBy = ME.id; }
     Store.set('jobs/' + jid, rec);
     toast(j ? 'Job updated' : 'Job created');
@@ -3490,6 +3549,20 @@ function openJob(id) {
       Started ${esc(j.start || fmtDate(j.createdAt))}${closed && j.closedAt ? ` · closed ${fmtDate(j.closedAt)}` : ''}
     </div>
     ${j.notes ? `<div class="card" style="margin:0 0 10px">${esc(j.notes)}</div>` : ''}
+    ${can('viewCosts') && (j.jobNumber || j.claimNumber || j.customerName || j.insurer || j.poNumber || j.billingStatus || j.invoiceNumber)
+      ? `<div class="card" style="margin:0 0 10px">
+          <div class="row between" style="margin-bottom:6px"><b>Billing</b>
+            ${(() => { const b = BILLING_STATUS[j.billingStatus || 'draft'] || BILLING_STATUS.draft;
+              return `<span class="pill ${b.cls}"><i class="dot"></i>${b.label}</span>`; })()}</div>
+          ${[['Job #', j.jobNumber], ['Claim #', j.claimNumber], ['Customer', j.customerName],
+             ['Phone', j.customerPhone], ['Email', j.customerEmail], ['Insurer', j.insurer],
+             ['Adjuster', j.adjuster], ['PO #', j.poNumber], ['Invoice #', j.invoiceNumber],
+             ['Invoice date', j.invoiceDate]]
+            .filter(([, v]) => v).map(([k, v]) =>
+              `<div class="row between" style="padding:3px 0"><span class="muted">${k}</span>
+                 <span style="font-weight:700;text-align:right">${esc(v)}</span></div>`).join('')}
+          ${j.billingNotes ? `<div class="muted" style="margin-top:6px">${esc(j.billingNotes)}</div>` : ''}
+        </div>` : ''}
 
     <div class="row between" style="margin:14px 0 4px">
       <b>${can('viewCosts') ? 'Costing' : 'Equipment'} (${rows.length} line${rows.length === 1 ? '' : 's'})</b>
@@ -5134,6 +5207,7 @@ function renderDashboard() {
   const repairs  = Object.values(D().service || {}).filter(t => (SERVICE_STATUS[t.status] || {}).open).length;
   const countIssues = Object.values(D().flags || {})
     .filter(f => !f.resolved && (f.type === FLAG_MISSING || f.type === FLAG_WRONG)).length;
+  const openFlags = flagItems().open.length;   // flags live on Home now — badge the action
 
   // Today's gear movement, newest first.
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
@@ -5170,8 +5244,8 @@ function renderDashboard() {
     <div class="dash-actrow">
       <button class="dash-act primary" data-qa="job"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New job</button>
       <button class="dash-act" data-qa="in"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Check in</button>
-      <button class="dash-act" data-qa="flags"><svg viewBox="0 0 24 24"><path d="M4 21V4h13l-2.5 4L17 12H4"/></svg>Review flags</button>
-      <button class="dash-act" data-qa="report"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Export costing</button>
+      <button class="dash-act" data-qa="flags"><svg viewBox="0 0 24 24"><path d="M4 21V4h13l-2.5 4L17 12H4"/></svg>Review flags${openFlags ? `<span class="qa-badge">${openFlags}</span>` : ''}</button>
+      <button class="dash-act" data-qa="report"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Reports</button>
     </div>
 
     <div class="dash-sec">Where the gear is</div>
@@ -5189,7 +5263,7 @@ function renderDashboard() {
   $$('#dashBody [data-drill]').forEach(b => b.onclick = () => dashDrill(b.dataset.drill));
   $$('#dashBody [data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   const qa = { job: () => newJobSheet(), in: () => checkInPicker(), flags: () => go('flags'),
-               report: () => exportAllJobsXLSX() };
+               report: () => go('reports') };
   $$('#dashBody [data-qa]').forEach(b => b.onclick = () => (qa[b.dataset.qa] || (() => {}))());
   const dmo = $('#dashMapOpen'); if (dmo) dmo.onclick = () => go('map');
   DashMap.ensure();
@@ -5335,8 +5409,8 @@ function flagCard(x, mode) {
 
 function renderFlags() {
   const { open, cleared } = flagItems();
-  const badge = $('#flagBadge');
-  badge.textContent = open.length; badge.hidden = !open.length;
+  const badge = $('#flagBadge');   // lives on the dashboard now; may be absent
+  if (badge) { badge.textContent = open.length; badge.hidden = !open.length; }
 
   const autoCount = open.filter(i => i.kind === 'auto').length;
   const foundCount = open.filter(i => i.kind === 'db' && i.rec && i.rec.type === FLAG_FOUND).length;
@@ -5802,6 +5876,279 @@ function exportAllJobsXLSX() {
 }
 
 /* ---------------------------------------------------------------------------
+   14c. REPORTS VIEW — Ready-to-Invoice billing + weekly Proven job-costing.
+   Office/admin only; reached from the dashboard and the More area.
+   --------------------------------------------------------------------------- */
+
+/* CSV twin of downloadXLSX — same rows-of-arrays shape, RFC-4180 quoting. */
+function downloadCSV(filename, rows) {
+  const cell = v => {
+    const s = v == null ? '' : String(v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const text = rows.map(r => r.map(cell).join(',')).join('\r\n');
+  saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), filename);
+}
+
+/* Billable days of a stint [outAt, inAt||now] that fall inside [from,to). Same
+   rounding rule as daysOut; any overlap bills at least one day. */
+function daysInWindow(outAt, inAt, from, to) {
+  if (!outAt) return 0;
+  const end = inAt || Date.now();
+  const s = Math.max(outAt, from), e = Math.min(end, to);
+  if (e <= s) return 0;
+  const raw = (e - s) / DAY;
+  return Math.max(1, settings().rounding === 'nearest' ? Math.round(raw) : Math.ceil(raw));
+}
+
+/* Monday 00:00 → next Monday 00:00 (exclusive) of the week containing dateStr. */
+function weekOf(dateStr) {
+  const d = dateStr ? new Date(dateStr + 'T00:00:00') : new Date();
+  d.setHours(0, 0, 0, 0);
+  const dow = (d.getDay() + 6) % 7;                 // 0 = Monday
+  const from = new Date(d); from.setDate(d.getDate() - dow);
+  const to = new Date(from); to.setDate(from.getDate() + 7);
+  return { from: from.getTime(), to: to.getTime() };
+}
+const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
+
+/* Proven "already entered" marker, per job per week. */
+const provenKey = (from, jobId) => `${isoDay(from)}__${jobId}`;
+function provenSaved(from, jobId) { return !!(D().proven || {})[provenKey(from, jobId)]; }
+function markProven(from, jobId, on) {
+  Store.set('proven/' + provenKey(from, jobId),
+    on ? { saved: true, by: ME.id, byName: ME.name, at: Date.now() } : null);
+}
+
+/* Per-job → per-machine lines whose stint overlaps [from,to). */
+function provenData(from, to) {
+  const out = [];
+  jobs().forEach(j => {
+    const lines = [];
+    jobLedger(j.id).forEach(r => {
+      const dw = daysInWindow(r.outAt, r.inAt, from, to);
+      if (dw <= 0) return;
+      lines.push({ unitId: r.unitId, label: r.label, category: r.category, rate: r.rate,
+        outAt: r.outAt, inAt: r.inAt, daysWeek: dw, total: dw * r.rate, daysOutTotal: r.days });
+    });
+    if (!lines.length) return;
+    lines.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+    out.push({ job: j, lines, jobTotal: lines.reduce((s, l) => s + l.total, 0) });
+  });
+  out.sort((a, b) => (a.job.jobNumber || a.job.name).localeCompare(b.job.jobNumber || b.job.name, undefined, { numeric: true }));
+  return out;
+}
+
+const PROVEN_HEADERS = ['Week start', 'Week end', 'Job #', 'Job name', 'Customer', 'Claim #',
+  'Unit ID', 'Description', 'Category', 'Daily rate', 'Check-out', 'Check-in', 'Days this week',
+  'Line total', 'Job total (week)', 'Billing status', 'Entered in Proven'];
+
+function provenSheetRows(from, to) {
+  const ws = fmtDate(from), we = fmtDate(to - DAY);
+  const rows = [PROVEN_HEADERS.slice()];
+  let grand = 0;
+  provenData(from, to).forEach(({ job: j, lines, jobTotal }) => {
+    const bs = (BILLING_STATUS[j.billingStatus || 'draft'] || {}).label || 'Draft';
+    const entered = provenSaved(from, j.id) ? 'Yes' : '';
+    lines.forEach(l => {
+      grand += l.total;
+      rows.push([ws, we, j.jobNumber || '', j.name, j.customerName || j.client || '', j.claimNumber || '',
+        l.unitId, l.label, l.category, l.rate, fmtDate(l.outAt), l.inAt ? fmtDate(l.inAt) : 'still out',
+        l.daysWeek, Number(l.total.toFixed(2)), Number(jobTotal.toFixed(2)), bs, entered]);
+    });
+  });
+  rows.push([]);
+  rows.push(['', '', '', '', '', '', '', '', '', '', '', '', 'Week total', Number(grand.toFixed(2))]);
+  return rows;
+}
+
+/* Jobs (with their ledger lines) whose activity overlaps [from,to) and match a
+   free-text customer/job filter. from/to may be null for open-ended. */
+function billingData(from, to, q) {
+  q = (q || '').toLowerCase();
+  const res = [];
+  jobs().forEach(j => {
+    if (q && !`${j.name} ${j.customerName || ''} ${j.client || ''} ${j.jobNumber || ''} ${j.claimNumber || ''}`
+      .toLowerCase().includes(q)) return;
+    const lines = jobLedger(j.id).filter(r => {
+      const end = r.inAt || Date.now();
+      if (from != null && end < from) return false;
+      if (to != null && r.outAt > to) return false;
+      return true;
+    });
+    if (lines.length) res.push({ job: j, lines, total: lines.reduce((s, r) => s + r.total, 0) });
+  });
+  return res;
+}
+
+function billingSheetRows(jobIds, from, to) {
+  const set = new Set(jobIds);
+  const rows = [XLSX_HEADERS.slice()];
+  let grand = 0;
+  billingData(from, to, '').filter(d => set.has(d.job.id)).forEach(({ job: j, lines }) => {
+    lines.forEach(r => {
+      grand += r.total;
+      rows.push([r.unitId, r.label, r.category, j.name, j.customerName || j.client || '', j.address || '',
+        fmtDate(r.outAt), r.inAt ? fmtDate(r.inAt) : 'still out', r.days, r.rate, Number(r.total.toFixed(2))]);
+    });
+  });
+  rows.push([]);
+  rows.push(['', '', '', '', '', '', '', 'Grand total', '', '', Number(grand.toFixed(2))]);
+  return rows;
+}
+
+/* ---- Reports view state + render ---- */
+let reportsTab = 'billing';
+let billFrom = '', billTo = '', billQ = '';
+let provenWeekAnchor = '';
+const billSelected = new Set();
+const dMs = str => str ? new Date(str + 'T00:00:00').getTime() : null;
+
+function renderReports() {
+  const host = $('#reportsBody'); if (!host) return;
+  if (!can('viewCosts')) { host.innerHTML = `<div class="empty">Reports are available to managers.</div>`; return; }
+  if (!billTo)   billTo   = today();
+  if (!billFrom) billFrom = isoDay(Date.now() - 30 * DAY);
+  if (!provenWeekAnchor) provenWeekAnchor = today();
+
+  host.innerHTML = `
+    <div class="rep-tabs">
+      <button class="rep-tab ${reportsTab === 'billing' ? 'on' : ''}" data-rt="billing">Ready to invoice</button>
+      <button class="rep-tab ${reportsTab === 'proven' ? 'on' : ''}" data-rt="proven">Proven weekly</button>
+    </div>
+    <div id="repPane"></div>`;
+  $$('#reportsBody [data-rt]').forEach(b => b.onclick = () => { reportsTab = b.dataset.rt; renderReports(); });
+  reportsTab === 'proven' ? renderProvenPane() : renderBillingPane();
+}
+
+function renderBillingPane() {
+  const pane = $('#repPane'); if (!pane) return;
+  pane.innerHTML = `
+    <div class="rep-controls">
+      <label class="f grow" style="margin:0"><span>From</span><input class="inp" id="bFrom" type="date" value="${billFrom}"></label>
+      <label class="f grow" style="margin:0"><span>To</span><input class="inp" id="bTo" type="date" value="${billTo}"></label>
+    </div>
+    <input class="inp" id="bQ" placeholder="Filter by customer or job…" value="${esc(billQ)}" autocomplete="off" style="margin:0 14px">
+    <div class="rep-actions">
+      <button class="btn ghost sm" id="bXlsx">Export selected (.xlsx)</button>
+      <button class="btn ghost sm" id="bCsv">Export selected (.csv)</button>
+    </div>
+    <div id="billList"></div>`;
+  $('#bFrom').onchange = e => { billFrom = e.target.value; refreshBillList(); };
+  $('#bTo').onchange   = e => { billTo = e.target.value; refreshBillList(); };
+  $('#bQ').oninput     = e => { billQ = e.target.value.trim(); refreshBillList(); };
+  const selectedIds = () => [...billSelected].filter(id => job(id));
+  $('#bXlsx').onclick = () => {
+    const ids = selectedIds(); if (!ids.length) return toast('Tick at least one job to export.');
+    downloadXLSX(`libcan-billing-${today()}.xlsx`, billingSheetRows(ids, dMs(billFrom), dMs(billTo) + DAY));
+    toast(`Exported ${ids.length} job${ids.length === 1 ? '' : 's'}`);
+  };
+  $('#bCsv').onclick = () => {
+    const ids = selectedIds(); if (!ids.length) return toast('Tick at least one job to export.');
+    downloadCSV(`libcan-billing-${today()}.csv`, billingSheetRows(ids, dMs(billFrom), dMs(billTo) + DAY));
+    toast(`Exported ${ids.length} job${ids.length === 1 ? '' : 's'}`);
+  };
+  refreshBillList();
+}
+
+function refreshBillList() {
+  const list = $('#billList'); if (!list) return;
+  const data = billingData(dMs(billFrom), dMs(billTo) + DAY, billQ);
+  if (!data.length) { list.innerHTML = `<div class="empty">No billable lines in this range.</div>`; return; }
+  list.innerHTML = data.map(({ job: j, lines, total }) => {
+    const b = BILLING_STATUS[j.billingStatus || 'draft'] || BILLING_STATUS.draft;
+    return `<div class="card">
+      <label class="row between" style="cursor:pointer;margin-bottom:6px">
+        <span class="row" style="gap:8px;min-width:0">
+          <input type="checkbox" data-bsel="${j.id}" ${billSelected.has(j.id) ? 'checked' : ''}>
+          <span class="grow" style="min-width:0"><b class="truncate">${esc(j.name)}</b>
+            ${j.jobNumber ? `<span class="mono muted">#${esc(j.jobNumber)}</span>` : ''}
+            <div class="muted truncate">${esc(j.customerName || j.client || '')}</div></span>
+        </span>
+        <span style="text-align:right;flex:0 0 auto"><b>${money(total)}</b>
+          <div><span class="pill ${b.cls}"><i class="dot"></i>${b.label}</span></div></span>
+      </label>
+      ${lines.map(r => `<div class="row between" style="padding:4px 0;border-top:1px solid #f0f0f0">
+        <span class="grow" style="min-width:0"><span class="truncate">${esc(r.label)}</span>
+          <div class="muted">${fmtDate(r.outAt)} → ${r.inAt ? fmtDate(r.inAt) : 'still out'}</div></span>
+        <span style="text-align:right;flex:0 0 auto">${money(r.total)}<div class="muted">${r.days}d × ${money(r.rate)}</div></span>
+      </div>`).join('')}
+      <div class="rep-actions" style="margin:8px 0 0">
+        ${j.billingStatus === 'ready' || j.billingStatus === 'invoiced' || j.billingStatus === 'paid'
+          ? '' : `<button class="btn red sm" data-bready="${j.id}">Mark ready to invoice</button>`}
+        <button class="btn ghost sm" data-bopen="${j.id}">Open job</button>
+      </div>
+    </div>`;
+  }).join('');
+  $$('#billList [data-bsel]').forEach(cb => cb.onchange = () => {
+    cb.checked ? billSelected.add(cb.dataset.bsel) : billSelected.delete(cb.dataset.bsel);
+  });
+  $$('#billList [data-bready]').forEach(b => b.onclick = () => {
+    Store.set(`jobs/${b.dataset.bready}/billingStatus`, 'ready');
+    toast('Marked ready to invoice'); refreshBillList();
+  });
+  $$('#billList [data-bopen]').forEach(b => b.onclick = () => openJob(b.dataset.bopen));
+}
+
+function renderProvenPane() {
+  const pane = $('#repPane'); if (!pane) return;
+  const { from, to } = weekOf(provenWeekAnchor);
+  pane.innerHTML = `
+    <div class="rep-controls">
+      <button class="btn ghost sm" id="pPrev">‹ Prev</button>
+      <label class="f grow" style="margin:0"><span>Week of</span><input class="inp" id="pWeek" type="date" value="${provenWeekAnchor}"></label>
+      <button class="btn ghost sm" id="pNext">Next ›</button>
+    </div>
+    <div class="muted" style="margin:0 14px 8px">${fmtDate(from)} – ${fmtDate(to - DAY)}</div>
+    <div class="rep-actions">
+      <button class="btn ghost sm" id="pXlsx">Export .xlsx</button>
+      <button class="btn ghost sm" id="pCsv">Export .csv</button>
+    </div>
+    <div id="provList"></div>`;
+  const shift = days => { const a = new Date(provenWeekAnchor + 'T00:00:00'); a.setDate(a.getDate() + days); provenWeekAnchor = isoDay(a.getTime()); renderProvenPane(); };
+  $('#pPrev').onclick = () => shift(-7);
+  $('#pNext').onclick = () => shift(7);
+  $('#pWeek').onchange = e => { provenWeekAnchor = e.target.value || today(); renderProvenPane(); };
+  $('#pXlsx').onclick = () => { downloadXLSX(`libcan-proven-${isoDay(from)}.xlsx`, provenSheetRows(from, to)); toast('Proven export downloaded'); };
+  $('#pCsv').onclick  = () => { downloadCSV(`libcan-proven-${isoDay(from)}.csv`, provenSheetRows(from, to)); toast('Proven export downloaded'); };
+  refreshProvList(from, to);
+}
+
+function refreshProvList(from, to) {
+  const list = $('#provList'); if (!list) return;
+  const data = provenData(from, to);
+  if (!data.length) { list.innerHTML = `<div class="empty">No gear was out during this week.</div>`; return; }
+  const weekTotal = data.reduce((s, d) => s + d.jobTotal, 0);
+  list.innerHTML = `<div class="muted" style="margin:0 14px 8px">${data.length} job${data.length === 1 ? '' : 's'} · week total <b>${money(weekTotal)}</b></div>`
+    + data.map(({ job: j, lines, jobTotal }) => {
+    const saved = provenSaved(from, j.id);
+    return `<div class="card">
+      <div class="row between" style="margin-bottom:6px">
+        <div class="grow" style="min-width:0"><b class="truncate">${esc(j.name)}</b>
+          ${j.jobNumber ? `<span class="mono muted">#${esc(j.jobNumber)}</span>` : ''}
+          ${j.claimNumber ? `<div class="muted">Claim ${esc(j.claimNumber)}</div>` : ''}
+          <div class="muted truncate">${esc(j.customerName || j.client || '')}</div></div>
+        <div style="text-align:right;flex:0 0 auto"><b>${money(jobTotal)}</b>
+          <div class="muted">this week</div></div>
+      </div>
+      <div class="rep-table-wrap"><table class="rep-table">
+        <tr><th>Unit</th><th>Machine</th><th>Out</th><th>In</th><th>Days</th><th>Rate</th><th>Total</th></tr>
+        ${lines.map(l => `<tr><td class="mono">${l.unitId}</td><td>${esc(l.label)}</td>
+          <td>${fmtDate(l.outAt)}</td><td>${l.inAt ? fmtDate(l.inAt) : `still out (${l.daysOutTotal}d)`}</td>
+          <td>${l.daysWeek}</td><td>${money(l.rate)}</td><td>${money(l.total)}</td></tr>`).join('')}
+      </table></div>
+      <div class="rep-actions" style="margin-top:8px">
+        <button class="btn ${saved ? 'ghost' : 'red'} sm" data-prov="${j.id}">${saved ? '✓ Entered in Proven — undo' : 'Mark entered in Proven'}</button>
+      </div>
+    </div>`;
+  }).join('');
+  $$('#provList [data-prov]').forEach(b => b.onclick = () => {
+    markProven(from, b.dataset.prov, !provenSaved(from, b.dataset.prov));
+    refreshProvList(from, to);
+  });
+}
+
+/* ---------------------------------------------------------------------------
    15. SETTINGS TAB
    --------------------------------------------------------------------------- */
 function renderSettings() {
@@ -5884,7 +6231,8 @@ function renderSettings() {
         ${units().length} units · ${jobs().length} jobs ·
         ${Store.ref ? (Store.online ? 'synced to Firebase' : 'Firebase offline') : 'local only'}
       </div>
-      ${can('viewCosts') ? `<button class="btn ghost block" id="sXlsxAll">Export job costing (.xlsx)</button>` : ''}
+      ${can('viewCosts') ? `<button class="btn red block" id="sReports">📊 Reports — billing &amp; Proven weekly</button>` : ''}
+      ${can('viewCosts') ? `<button class="btn ghost block" id="sXlsxAll" style="margin-top:8px">Export job costing (.xlsx)</button>` : ''}
       <button class="btn ghost block" id="sBackup" style="margin-top:8px">Export all data (.json backup)</button>
       ${can('delete') ? `<button class="btn ghost block" id="sRestore" style="margin-top:8px">Import data (restore a backup)…</button>
         <input type="file" id="sRestoreFile" accept="application/json,.json" hidden>` : ''}
@@ -5976,6 +6324,7 @@ function renderSettings() {
     toast('Count trust updated');
   };
   const wireS = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+  wireS('#sReports', () => go('reports'));
   wireS('#sXlsxAll', exportAllJobsXLSX);
   wireS('#sBackup',  downloadBackup);
   wireS('#sRestore', () => $('#sRestoreFile').click());
@@ -6173,6 +6522,7 @@ function renderAll() {
   if (currentView === 'dashboard') renderDashboard();
   if (currentView === 'equipment') renderEquipment();
   if (currentView === 'jobs')      renderJobs();
+  if (currentView === 'reports')   renderReports();
   if (currentView === 'settings')  renderSettings();
   if (currentView === 'map')       MapView.refresh();
 }
