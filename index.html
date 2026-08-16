@@ -348,15 +348,6 @@ textarea.inp{min-height:76px;resize:vertical}
   background:var(--red);color:#fff;font-size:10px;font-weight:800;
   display:inline-flex;align-items:center;justify-content:center}
 .eq-filters-btn.on .fbadge{background:rgba(255,255,255,.25)}
-/* worklist toggle — gear the Aug 7 wipe couldn't place from the count sheet */
-.eq-needsloc{display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 28px);
-  margin:10px 14px 0;padding:10px 12px;border:1.5px solid var(--warn);border-radius:10px;
-  background:#FFF6E8;color:#8A5A00;font-weight:800;font-size:13px;cursor:pointer}
-.eq-needsloc[hidden]{display:none}
-.eq-needsloc .fbadge{background:var(--warn);color:#fff;min-width:20px;height:20px;border-radius:10px;
-  font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
-.eq-needsloc.on{background:#8A5A00;color:#fff;border-color:#8A5A00}
-.eq-needsloc.on .fbadge{background:rgba(255,255,255,.25)}
 #eqFiltersPanel{border-top:1px solid var(--grey-2);margin-top:8px;padding-top:6px}
 #eqFiltersPanel[hidden]{display:none}
 .eq-fgroup{margin-bottom:10px}
@@ -761,7 +752,6 @@ textarea.inp{min-height:76px;resize:vertical}
           <div class="chips" id="eqTypeChips"></div>
           <button class="eq-filters-btn" id="eqFiltersToggle">Filters <span class="fbadge" id="eqFiltersBadge" hidden></span></button>
         </div>
-        <button class="eq-needsloc" id="eqNeedsLocBtn" hidden>⚑ Needs location <span class="fbadge" id="eqNeedsLocBadge"></span></button>
         <div class="eq-tokens" id="eqTokens" hidden></div>
         <div id="eqFiltersPanel" hidden>
           <div class="eq-fgroup">
@@ -2512,7 +2502,7 @@ function popupHTML(title, counts, list, sub) {
 /* cat = one specific category (set once a group is opened and a sub-type
    tapped); catGroup = the broader family — set alone, it matches every
    category inside it. */
-const eqFilter = { q:'', status:'', cat:'', catGroup:'', loc:'shop:truro', type:'', needsLoc:false };
+const eqFilter = { q:'', status:'', cat:'', catGroup:'', loc:'shop:truro', type:'' };
 let eqFiltersOpen = false;   // Location/Status/Category panel — collapsed by default
 let eqLocQ = '';             // in-panel Location search — cleared when the panel closes
 
@@ -2582,14 +2572,8 @@ function renderEqChips() {
       renderEquipment();
     };
     $('#eqLocSearch').addEventListener('input', e => { eqLocQ = e.target.value.trim().toLowerCase(); renderEqChips(); });
-    $('#eqNeedsLocBtn').onclick = () => { eqFilter.needsLoc = !eqFilter.needsLoc; renderEquipment(); };
     sc.dataset.built = '1';
   }
-  const needsLocCount = units().filter(u => u.needsLocation).length;
-  const nlBtn = $('#eqNeedsLocBtn');
-  nlBtn.hidden = !needsLocCount && !eqFilter.needsLoc;
-  nlBtn.classList.toggle('on', eqFilter.needsLoc);
-  $('#eqNeedsLocBadge').textContent = needsLocCount;
   $$('#eqTypeChips .chip').forEach(b => b.classList.toggle('on', b.dataset.t === eqFilter.type));
   // Category (Type) is equipment-only — hide that whole group while viewing Tools.
   $('#eqCatGroup').style.display = eqFilter.type === 'tool' ? 'none' : '';
@@ -2664,11 +2648,8 @@ function filteredUnits() {
   const q = eqFilter.q;
   const pool = eqFilter.status === 'retired' ? allUnits().filter(u => u.retired) : units();
   // Retired units have no meaningful location — skip the location filter there.
-  // "Needs location" is a worklist, not a place — show every matching unit
-  // regardless of the location filter, so nothing on the list hides itself.
-  const loc = (eqFilter.status === 'retired' || eqFilter.needsLoc) ? '' : eqFilter.loc;
+  const loc = eqFilter.status === 'retired' ? '' : eqFilter.loc;
   return pool.filter(u => {
-    if (eqFilter.needsLoc && !u.needsLocation) return false;
     if (eqFilter.type === 'tool' && !isTool(u)) return false;
     if (eqFilter.type === 'equipment' && isTool(u)) return false;
     if (!atLocation(u, loc)) return false;
@@ -3074,8 +3055,6 @@ function unitSheet(id, prefillId, defaultType, onCreated) {
       <input class="inp" id="nBin" value="${esc(u.bin || '')}" placeholder="e.g. Racking, Mezzanine"></label>
     <label class="f"><span>Current location note <span class="muted">(optional — a site name that isn't a formal job)</span></span>
       <input class="inp" id="nLocNote" value="${esc(u.locationNote || '')}" placeholder="e.g. Sam's House, 20 Aspen"></label>
-    ${u.needsLocation ? `<div class="muted" style="margin:-4px 0 12px;color:#8A5A00">
-        ⚑ Flagged as needing a location — saving this form clears that flag.</div>` : ''}
     <label class="f"><span>Notes <span class="muted">(optional)</span></span>
       <textarea class="inp" id="nNotes" rows="2" placeholder="Condition, quirks, where it came from…">${esc(u.notes || '')}</textarea></label>
     <div class="err" id="nErr"></div>
@@ -3111,7 +3090,6 @@ function unitSheet(id, prefillId, defaultType, onCreated) {
       assignedTo: isT ? ($('#nAssigned').value || null) : null,
       shop: $('#nShop').value, bin: $('#nBin').value.trim(),
       locationNote: $('#nLocNote').value.trim(),
-      needsLocation: false,   // touching this form is the resolution — clear the worklist flag
       notes: $('#nNotes').value.trim() || null,
       status: id ? u.status : 'available',
       jobId: id ? (u.jobId || null) : null,
